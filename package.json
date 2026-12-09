@@ -1,0 +1,26 @@
+{
+  "name": "misaka-script-forge",
+  "version": "1.0.0",
+  "description": "Obsidian plugin for formatting interactive fiction / text-game scripts with OpenAI-compatible LLMs, branch tree visualization, and preset statistics.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "test": "node scripts/run-tests.mjs"
+  },
+  "keywords": [
+    "obsidian",
+    "plugin",
+    "interactive-fiction",
+    "visual-novel",
+    "markdown"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "esbuild": "^0.21.0",
+    "obsidian": "latest",
+    "tslib": "^2.6.0",
+    "typescript": "^5.4.0"
+  }
+}

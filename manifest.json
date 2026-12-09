@@ -1,0 +1,9 @@
+{
+  "id": "misaka-script-forge",
+  "name": "MisakaScriptForge 文字游戏剧本工坊",
+  "version": "1.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "使用兼容 OpenAI 格式的模型快速创建与格式化文字游戏剧本、分支选项、数值与游戏提示，并提供定时统计与分支树形视图。",
+  "author": "Misaka",
+  "isDesktopOnly": false
+}
