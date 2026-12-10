@@ -97,12 +97,15 @@ export default class ScriptForgePlugin extends Plugin {
         const view = leaf?.view;
         if (view instanceof MarkdownView) {
           const prevPath = this.lastMarkdownView?.file?.path;
+          const nextPath = view.file?.path;
           this.lastMarkdownView = view;
-          if (prevPath !== view.file?.path) {
+          if (prevPath !== nextPath) {
             this.latestSelection = null;
+            this.captureSelectionFromMarkdown();
+            this.forEachSidebarView((v) => v.onActiveFileChanged());
+          } else {
+            this.captureSelectionFromMarkdown();
           }
-          this.captureSelectionFromMarkdown();
-          this.forEachSidebarView((v) => v.onActiveFileChanged());
         }
       })
     );

@@ -533,12 +533,32 @@ details[data-sf="branch-route"] > summary {
 .sf-outline-tree {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
 }
 
 .sf-outline-node {
   display: flex;
   flex-direction: column;
+  position: relative;
+}
+
+.sf-outline-node.has-next-spine {
+  padding-bottom: 6px;
+}
+
+.sf-outline-seq-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .sf-outline-head {

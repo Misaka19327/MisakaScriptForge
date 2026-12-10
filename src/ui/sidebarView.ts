@@ -248,6 +248,7 @@ export class ScriptForgeSidebarView extends ItemView {
 
   private renderContent(): void {
     if (!this.scrollBodyEl || !this.bottomDockEl) return;
+    const prevScrollTop = this.scrollBodyEl.scrollTop;
     this.unloadMermaidComp();
     this.scrollBodyEl.empty();
     this.bottomDockEl.empty();
@@ -260,6 +261,8 @@ export class ScriptForgeSidebarView extends ItemView {
       this.bottomDockEl.hide();
       this.renderStatsTab();
     }
+
+    this.scrollBodyEl.scrollTop = prevScrollTop;
   }
 
   private renderFormatTab(): void {
@@ -632,9 +635,17 @@ export class ScriptForgeSidebarView extends ItemView {
       });
     } else if (this.branchViewMode === "tree") {
       const treeRoot = branchSection.createDiv({ cls: "sf-outline-tree" });
-      for (const node of report.branchTrees) {
-        this.renderBranchNode(treeRoot, node, report.filePath, 0);
-      }
+      report.branchTrees.forEach((node, idx) => {
+        this.renderBranchNode(
+          treeRoot,
+          node,
+          report.filePath,
+          0,
+          new Map(),
+          idx + 1,
+          idx === report.branchTrees.length - 1
+        );
+      });
     } else {
       const mermaidCode = generateBranchMermaid(
         report.branchTrees,
@@ -864,15 +875,26 @@ export class ScriptForgeSidebarView extends ItemView {
     node: BranchNode,
     filePath: string,
     depth: number,
-    inheritedStats: Map<string, number> = new Map()
+    inheritedStats: Map<string, number> = new Map(),
+    topIndex?: number,
+    isLastTop?: boolean
   ): void {
     const nodeKey = `${node.id}:${node.line}`;
     const isCollapsed = this.collapsedBranches.has(nodeKey);
 
     const nodeEl = container.createDiv({
-      cls: `sf-outline-node sf-outline-depth-${Math.min(depth, 3)}`,
+      cls: `sf-outline-node sf-outline-depth-${Math.min(depth, 3)} ${
+        depth === 0 && !isLastTop ? "has-next-spine" : ""
+      }`,
     });
     const header = nodeEl.createDiv({ cls: "sf-outline-head" });
+
+    if (depth === 0 && topIndex !== undefined) {
+      header.createSpan({
+        text: String(topIndex),
+        cls: "sf-outline-seq-dot",
+      });
+    }
 
     const toggle = header.createSpan({ cls: "sf-outline-chevron" });
     setIcon(toggle, isCollapsed ? "chevron-right" : "chevron-down");
