@@ -1,12 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createEmptyUsageStats } from "../src/defaults.ts";
 import {
+  accumulateUsageStats,
   buildChatCompletionsUrl,
+  extractUsageFromResponse,
   parseGeneratedPresetJson,
   stripOuterMarkdownFence,
 } from "../src/services/llmHelpers.ts";
 
 test("buildChatCompletionsUrl normalizes DeepSeek and custom URLs", () => {
+  assert.equal(
+    buildChatCompletionsUrl("https://api.deepseek.com"),
+    "https://api.deepseek.com/chat/completions"
+  );
   assert.equal(
     buildChatCompletionsUrl("https://api.deepseek.com/v1"),
     "https://api.deepseek.com/v1/chat/completions"
@@ -66,4 +73,50 @@ test("parseGeneratedPresetJson parses AI and quick presets accurately", () => {
   assert.equal(fallback.mode, "ai");
   assert.equal(fallback.icon, "");
   assert.equal(fallback.category, "custom");
+});
+
+test("extractUsageFromResponse and accumulateUsageStats track calls, tokens, and cache hits", () => {
+  const dsUsage = extractUsageFromResponse({
+    usage: {
+      prompt_tokens: 120,
+      completion_tokens: 80,
+      total_tokens: 200,
+      prompt_cache_hit_tokens: 64,
+    },
+  });
+  assert.deepEqual(dsUsage, {
+    promptTokens: 120,
+    completionTokens: 80,
+    totalTokens: 200,
+    cacheHitTokens: 64,
+    reported: true,
+  });
+
+  const missingUsage = extractUsageFromResponse({});
+  assert.equal(missingUsage.reported, false);
+  assert.equal(missingUsage.totalTokens, 0);
+
+  let stats = createEmptyUsageStats();
+  stats = accumulateUsageStats(stats, "deepseek-flash", dsUsage, 1000);
+  stats = accumulateUsageStats(
+    stats,
+    "deepseek-v4-pro",
+    {
+      promptTokens: 50,
+      completionTokens: 30,
+      totalTokens: 80,
+      cacheHitTokens: 0,
+      reported: true,
+    },
+    2000
+  );
+
+  assert.equal(stats.totalCalls, 2);
+  assert.equal(stats.totalPromptTokens, 170);
+  assert.equal(stats.totalCompletionTokens, 110);
+  assert.equal(stats.totalTokens, 280);
+  assert.equal(stats.totalCacheHitTokens, 64);
+  assert.equal(stats.lastCalledAt, 2000);
+  assert.equal(stats.byModel["deepseek-flash"].calls, 1);
+  assert.equal(stats.byModel["deepseek-v4-pro"].totalTokens, 80);
 });

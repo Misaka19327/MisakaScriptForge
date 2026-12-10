@@ -46,6 +46,8 @@ export interface ProviderPresetDefinition {
   note: string;
 }
 
+export type DeepSeekThinkingMode = "auto" | "enabled" | "disabled";
+
 export interface ModelConfig {
   providerId: ModelProviderPresetId;
   baseUrl: string;
@@ -54,6 +56,33 @@ export interface ModelConfig {
   temperature: number;
   maxTokens: number;
   timeoutMs: number;
+  deepseekThinkingMode?: DeepSeekThinkingMode;
+}
+
+export interface AiCallUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cacheHitTokens: number;
+  reported: boolean;
+}
+
+export interface ModelUsageBucket {
+  calls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cacheHitTokens: number;
+}
+
+export interface AiUsageStats {
+  totalCalls: number;
+  totalPromptTokens: number;
+  totalCompletionTokens: number;
+  totalTokens: number;
+  totalCacheHitTokens: number;
+  lastCalledAt?: number;
+  byModel: Record<string, ModelUsageBucket>;
 }
 
 export interface ScriptForgeSettings {
@@ -63,6 +92,7 @@ export interface ScriptForgeSettings {
   statsRefreshIntervalSec: number;
   autoRefreshStats: boolean;
   showBranchPresetCrossRef: boolean;
+  usageStats: AiUsageStats;
 }
 
 export interface EditorPositionSnapshot {

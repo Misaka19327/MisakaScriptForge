@@ -1,5 +1,6 @@
 import { App, Notice, PluginSettingTab, Setting, setIcon } from "obsidian";
 import {
+  createEmptyUsageStats,
   DEFAULT_BASE_PROMPT,
   DEFAULT_PRESETS,
   PROVIDER_PRESETS,
@@ -10,6 +11,7 @@ import {
   testModelConnection,
 } from "../services/llmClient";
 import {
+  DeepSeekThinkingMode,
   FormatPreset,
   ModelProviderPresetId,
   PresetCategory,
@@ -32,6 +34,7 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
   private expandedPresets = new Set<string>();
   private revealApiKey = false;
   private nlTargetMode: "auto" | PresetMode = "auto";
+  private usageContainerEl: HTMLElement | null = null;
 
   constructor(app: App, plugin: ScriptForgePlugin) {
     super(app, plugin);
@@ -46,6 +49,7 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
     containerEl.createEl("h2", { text: "MisakaScriptForge 文字游戏剧本工坊设置" });
 
     this.renderModelSection(containerEl);
+    this.renderUsageSection(containerEl);
     this.renderStatsSection(containerEl);
     this.renderBasePromptSection(containerEl);
     this.renderPresetsSection(containerEl);
@@ -85,11 +89,11 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("API Base URL")
       .setDesc(
-        "OpenAI 兼容接口地址（例如 DeepSeek 官方为 https://api.deepseek.com/v1）。"
+        "OpenAI 兼容接口地址（DeepSeek 官方文档为 https://api.deepseek.com）。"
       )
       .addText((text) =>
         text
-          .setPlaceholder("https://api.deepseek.com/v1")
+          .setPlaceholder("https://api.deepseek.com")
           .setValue(mc.baseUrl)
           .onChange(async (v) => {
             mc.baseUrl = v.trim();
@@ -127,7 +131,7 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
       .setDesc("可直接输入任意模型 ID，或点击下方推荐模型快速填入。")
       .addText((text) =>
         text
-          .setPlaceholder("deepseek-chat")
+          .setPlaceholder("deepseek-flash")
           .setValue(mc.model)
           .onChange(async (v) => {
             mc.model = v.trim();
@@ -148,6 +152,31 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
           this.display();
         });
+      }
+      if (mc.providerId === "deepseek") {
+        new Setting(containerEl)
+          .setName("DeepSeek 思考模式 (Thinking)")
+          .setDesc(
+            "按 DeepSeek 官方文档：开启思考模式时会自动忽略 temperature；剧本格式化默认推荐跟随模型或关闭以提升速度。"
+          )
+          .addDropdown((d) => {
+            d.addOption("auto", "跟随模型默认 (auto)");
+            d.addOption("disabled", "关闭思考（更快更省 Token）");
+            d.addOption("enabled", "开启思考（复杂推理）");
+            d.setValue(mc.deepseekThinkingMode ?? "auto").onChange(async (v) => {
+              mc.deepseekThinkingMode = v as DeepSeekThinkingMode;
+              await this.plugin.saveSettings();
+            });
+          });
+
+        const docLinkRow = containerEl.createDiv({ cls: "sf-chip-row sf-mb-md" });
+        docLinkRow.createSpan({ text: "官方文档：", cls: "sf-chip-label" });
+        const link = docLinkRow.createEl("a", {
+          text: "https://api-docs.deepseek.com/zh-cn/",
+          href: "https://api-docs.deepseek.com/zh-cn/",
+        });
+        link.setAttr("target", "_blank");
+        link.setAttr("rel", "noopener noreferrer");
       }
     }
 
@@ -210,13 +239,19 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
             btn.setButtonText("测试中...");
             testStatusEl.setText("正在连接模型接口...");
             testStatusEl.className = "sf-test-status";
-            const res = await testModelConnection(mc);
+            const res = await testModelConnection(mc, async (usage, model) => {
+              await this.plugin.recordAiUsage(usage, model);
+              this.refreshUsageCard();
+            });
             btn.setDisabled(false);
             btn.setButtonText("测试模型连接");
             if (res.ok) {
               testStatusEl.addClass("is-ok");
+              const tokenHint = res.usage?.reported
+                ? `，消耗 ${res.usage.totalTokens} tokens`
+                : "";
               testStatusEl.setText(
-                `${res.message}（耗时 ${res.latencyMs}ms，回复：${res.replyPreview}）`
+                `${res.message}（耗时 ${res.latencyMs}ms${tokenHint}，回复：${res.replyPreview}）`
               );
             } else {
               testStatusEl.addClass("is-err");
@@ -226,8 +261,80 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
       );
   }
 
+  private renderUsageSection(containerEl: HTMLElement): void {
+    containerEl.createEl("h3", { text: "2. AI 调用与 Token 用量统计" });
+    this.usageContainerEl = containerEl.createDiv({ cls: "sf-usage-card" });
+    this.refreshUsageCard();
+  }
+
+  private refreshUsageCard(): void {
+    if (!this.usageContainerEl) return;
+    const wrap = this.usageContainerEl;
+    wrap.empty();
+
+    const stats = this.plugin.settings.usageStats ?? createEmptyUsageStats();
+
+    const kpiStrip = wrap.createDiv({ cls: "sf-kpi-strip" });
+    const kpis = [
+      { label: "总调用次数", value: stats.totalCalls.toLocaleString() },
+      { label: "总 Token", value: stats.totalTokens.toLocaleString() },
+      { label: "输入 Token", value: stats.totalPromptTokens.toLocaleString() },
+      { label: "输出 Token", value: stats.totalCompletionTokens.toLocaleString() },
+    ];
+    for (const k of kpis) {
+      const col = kpiStrip.createDiv({ cls: "sf-kpi-col" });
+      col.createDiv({ text: k.value, cls: "sf-kpi-val" });
+      col.createDiv({ text: k.label, cls: "sf-kpi-lbl" });
+    }
+
+    const metaParts: string[] = [];
+    if (stats.totalCacheHitTokens > 0) {
+      metaParts.push(
+        `缓存命中 ${stats.totalCacheHitTokens.toLocaleString()} tokens`
+      );
+    }
+    metaParts.push(
+      stats.lastCalledAt
+        ? `最近调用：${new Date(stats.lastCalledAt).toLocaleString()}`
+        : "尚无 AI 调用记录（快速模板预设不计入）"
+    );
+
+    const metaRow = wrap.createDiv({ cls: "sf-usage-meta-row" });
+    metaRow.createSpan({ text: metaParts.join(" · "), cls: "sf-usage-meta" });
+
+    const resetBtn = metaRow.createEl("button", {
+      text: "清零统计",
+      cls: "sf-mini-link-btn",
+    });
+    resetBtn.disabled = stats.totalCalls === 0 && stats.totalTokens === 0;
+    resetBtn.addEventListener("click", async () => {
+      await this.plugin.resetAiUsage();
+      this.refreshUsageCard();
+      new Notice("已清零 AI 调用与 Token 统计");
+    });
+
+    const modelEntries = Object.entries(stats.byModel ?? {}).sort(
+      (a, b) => b[1].totalTokens - a[1].totalTokens
+    );
+    if (modelEntries.length > 0) {
+      const modelsBox = wrap.createDiv({ cls: "sf-usage-models" });
+      for (const [modelName, bucket] of modelEntries) {
+        const row = modelsBox.createDiv({ cls: "sf-usage-model-row" });
+        row.createSpan({ text: modelName, cls: "sf-usage-model-name" });
+        const cacheStr =
+          bucket.cacheHitTokens > 0
+            ? ` · 缓存 ${bucket.cacheHitTokens.toLocaleString()}`
+            : "";
+        row.createSpan({
+          text: `${bucket.calls} 次 · ${bucket.totalTokens.toLocaleString()} tokens（入 ${bucket.promptTokens.toLocaleString()} / 出 ${bucket.completionTokens.toLocaleString()}${cacheStr}）`,
+          cls: "sf-usage-model-val",
+        });
+      }
+    }
+  }
+
   private renderStatsSection(containerEl: HTMLElement): void {
-    containerEl.createEl("h3", { text: "2. 统计与分支树刷新设置" });
+    containerEl.createEl("h3", { text: "3. 统计与分支树刷新设置" });
 
     new Setting(containerEl)
       .setName("启用定时自动刷新统计")
@@ -273,7 +380,7 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
   }
 
   private renderBasePromptSection(containerEl: HTMLElement): void {
-    containerEl.createEl("h3", { text: "3. 基础提示词 (Base System Prompt)" });
+    containerEl.createEl("h3", { text: "4. 基础提示词 (Base System Prompt)" });
 
     new Setting(containerEl)
       .setName("全局基础提示词")
@@ -303,7 +410,7 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
 
   private renderPresetsSection(containerEl: HTMLElement): void {
     containerEl.createEl("h3", {
-      text: "4. 格式化预设管理（快速模板 & 高级 AI）",
+      text: "5. 格式化预设管理（快速模板 & 高级 AI）",
     });
 
     // Natural Language Quick Creator inline box
@@ -356,7 +463,11 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
         const draft = await generatePresetFromDescription(
           this.plugin.settings.modelConfig,
           desc,
-          this.nlTargetMode
+          this.nlTargetMode,
+          async (usage, model) => {
+            await this.plugin.recordAiUsage(usage, model);
+            this.refreshUsageCard();
+          }
         );
         const presetId = `preset-${Date.now()}`;
         let tpl = draft.mode === "quick" ? draft.template : undefined;

@@ -1,6 +1,16 @@
 import { EditorPosition, MarkdownView, Notice, Plugin, WorkspaceLeaf } from "obsidian";
-import { DEFAULT_PRESETS, DEFAULT_SETTINGS } from "./defaults";
-import { FormatPreset, ScriptForgeSettings, SelectionSnapshot } from "./types";
+import {
+  createEmptyUsageStats,
+  DEFAULT_PRESETS,
+  DEFAULT_SETTINGS,
+} from "./defaults";
+import { accumulateUsageStats } from "./services/llmHelpers";
+import {
+  AiCallUsage,
+  FormatPreset,
+  ScriptForgeSettings,
+  SelectionSnapshot,
+} from "./types";
 import { QuickPresetModal } from "./ui/quickPresetModal";
 import { ScriptForgeSettingTab } from "./ui/settingsTab";
 import {
@@ -53,6 +63,9 @@ export default class ScriptForgePlugin extends Plugin {
         new QuickPresetModal({
           app: this.app,
           modelConfig: this.settings.modelConfig,
+          onUsage: (usage, model) => {
+            void this.recordAiUsage(usage, model);
+          },
           onSavePreset: async (preset) => {
             this.settings.presets.push(preset);
             await this.saveSettings();
@@ -141,6 +154,7 @@ export default class ScriptForgePlugin extends Plugin {
           }))
         : DEFAULT_PRESETS.map((p) => ({ ...p }));
 
+    const emptyUsage = createEmptyUsageStats();
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...(data ?? {}),
@@ -149,12 +163,33 @@ export default class ScriptForgePlugin extends Plugin {
         ...(data?.modelConfig ?? {}),
       },
       presets: loadedPresets,
+      usageStats: {
+        ...emptyUsage,
+        ...(data?.usageStats ?? {}),
+        byModel: {
+          ...(data?.usageStats?.byModel ?? {}),
+        },
+      },
     };
   }
 
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
     this.forEachSidebarView((v) => v.onSettingsUpdated());
+  }
+
+  public async recordAiUsage(usage: AiCallUsage, model: string): Promise<void> {
+    this.settings.usageStats = accumulateUsageStats(
+      this.settings.usageStats ?? createEmptyUsageStats(),
+      model,
+      usage
+    );
+    await this.saveData(this.settings);
+  }
+
+  public async resetAiUsage(): Promise<void> {
+    this.settings.usageStats = createEmptyUsageStats();
+    await this.saveData(this.settings);
   }
 
   async activateSidebarView(): Promise<void> {

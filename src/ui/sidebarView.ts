@@ -212,6 +212,9 @@ export class ScriptForgeSidebarView extends ItemView {
       new QuickPresetModal({
         app: this.app,
         modelConfig: this.plugin.settings.modelConfig,
+        onUsage: (usage, model) => {
+          void this.plugin.recordAiUsage(usage, model);
+        },
         onSavePreset: async (preset) => {
           this.plugin.settings.presets.push(preset);
           if (preset.mode === "ai") {
@@ -432,13 +435,18 @@ export class ScriptForgeSidebarView extends ItemView {
     this.isFormatting = true;
     this.renderContent();
 
+    const onUsage = (usage: Parameters<ScriptForgePlugin["recordAiUsage"]>[0], model: string) => {
+      void this.plugin.recordAiUsage(usage, model);
+    };
+
     try {
       const formatted = await formatTextWithPreset(
         this.plugin.settings.modelConfig,
         this.plugin.settings.basePrompt,
         preset,
         snapshot.text,
-        this.extraInstruction.trim() || undefined
+        this.extraInstruction.trim() || undefined,
+        onUsage
       );
 
       this.isFormatting = false;
@@ -456,7 +464,8 @@ export class ScriptForgeSidebarView extends ItemView {
             this.plugin.settings.basePrompt,
             preset,
             snapshot.text,
-            overrideExtra ?? (this.extraInstruction.trim() || undefined)
+            overrideExtra ?? (this.extraInstruction.trim() || undefined),
+            onUsage
           );
         },
         onConfirm: (finalText) => {

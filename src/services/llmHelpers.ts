@@ -1,4 +1,77 @@
-import { GeneratedPresetDraft, PresetCategory, PresetMode } from "../types";
+import {
+  AiCallUsage,
+  AiUsageStats,
+  GeneratedPresetDraft,
+  PresetCategory,
+  PresetMode,
+} from "../types";
+
+function toCount(v: unknown): number {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+/** Parses the OpenAI-compatible `usage` object (incl. DeepSeek cache-hit fields). */
+export function extractUsageFromResponse(data: unknown): AiCallUsage {
+  const usage =
+    data && typeof data === "object"
+      ? (data as { usage?: Record<string, unknown> }).usage
+      : undefined;
+  if (!usage || typeof usage !== "object") {
+    return {
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      cacheHitTokens: 0,
+      reported: false,
+    };
+  }
+  const promptTokens = toCount(usage.prompt_tokens);
+  const completionTokens = toCount(usage.completion_tokens);
+  const totalTokens = toCount(usage.total_tokens) || promptTokens + completionTokens;
+  const details = usage.prompt_tokens_details as
+    | { cached_tokens?: unknown }
+    | undefined;
+  const cacheHitTokens = toCount(
+    usage.prompt_cache_hit_tokens ?? details?.cached_tokens
+  );
+  return { promptTokens, completionTokens, totalTokens, cacheHitTokens, reported: true };
+}
+
+/** Pure accumulator returning a new stats object. */
+export function accumulateUsageStats(
+  prev: AiUsageStats,
+  model: string,
+  usage: AiCallUsage,
+  now: number = Date.now()
+): AiUsageStats {
+  const key = model.trim() || "unknown";
+  const bucket = prev.byModel[key] ?? {
+    calls: 0,
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    cacheHitTokens: 0,
+  };
+  return {
+    totalCalls: prev.totalCalls + 1,
+    totalPromptTokens: prev.totalPromptTokens + usage.promptTokens,
+    totalCompletionTokens: prev.totalCompletionTokens + usage.completionTokens,
+    totalTokens: prev.totalTokens + usage.totalTokens,
+    totalCacheHitTokens: prev.totalCacheHitTokens + usage.cacheHitTokens,
+    lastCalledAt: now,
+    byModel: {
+      ...prev.byModel,
+      [key]: {
+        calls: bucket.calls + 1,
+        promptTokens: bucket.promptTokens + usage.promptTokens,
+        completionTokens: bucket.completionTokens + usage.completionTokens,
+        totalTokens: bucket.totalTokens + usage.totalTokens,
+        cacheHitTokens: bucket.cacheHitTokens + usage.cacheHitTokens,
+      },
+    },
+  };
+}
 
 const VALID_CATEGORIES: PresetCategory[] = [
   "composite",

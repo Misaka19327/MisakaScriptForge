@@ -1,4 +1,5 @@
 import {
+  AiUsageStats,
   FormatPreset,
   ModelProviderPresetId,
   ProviderPresetDefinition,
@@ -12,10 +13,10 @@ export const PROVIDER_PRESETS: Record<
   deepseek: {
     id: "deepseek",
     label: "DeepSeek 官方 (默认推荐)",
-    baseUrl: "https://api.deepseek.com/v1",
-    defaultModel: "deepseek-chat",
-    suggestedModels: ["deepseek-chat", "deepseek-reasoner"],
-    note: "支持 deepseek-chat (V3) 与 deepseek-reasoner (R1)，完全兼容 OpenAI 格式。",
+    baseUrl: "https://api.deepseek.com",
+    defaultModel: "deepseek-flash",
+    suggestedModels: ["deepseek-flash", "deepseek-v4-pro"],
+    note: "按 DeepSeek 官方文档配置：Base URL 为 https://api.deepseek.com，模型使用 deepseek-flash（当前为 DeepSeek-V4.1-Flash）或 deepseek-v4-pro。支持思考模式开关与缓存命中统计。",
   },
   openai: {
     id: "openai",
@@ -322,6 +323,17 @@ export const DEFAULT_PRESETS: FormatPreset[] = [
   },
 ];
 
+export function createEmptyUsageStats(): AiUsageStats {
+  return {
+    totalCalls: 0,
+    totalPromptTokens: 0,
+    totalCompletionTokens: 0,
+    totalTokens: 0,
+    totalCacheHitTokens: 0,
+    byModel: {},
+  };
+}
+
 export const DEFAULT_SETTINGS: ScriptForgeSettings = {
   modelConfig: {
     providerId: "deepseek",
@@ -331,7 +343,9 @@ export const DEFAULT_SETTINGS: ScriptForgeSettings = {
     temperature: 0.3,
     maxTokens: 4096,
     timeoutMs: 60000,
+    deepseekThinkingMode: "auto",
   },
+  usageStats: createEmptyUsageStats(),
   basePrompt: DEFAULT_BASE_PROMPT,
   presets: DEFAULT_PRESETS,
   statsRefreshIntervalSec: 10,

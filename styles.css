@@ -1241,3 +1241,52 @@ details[data-sf="branch-route"] > summary {
 .sf-settings-preset-body {
   padding: 10px 14px;
 }
+
+/* ===== Usage Stats Card in Settings ===== */
+.sf-usage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.sf-usage-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sf-usage-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.sf-usage-models {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-primary);
+}
+
+.sf-usage-model-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.sf-usage-model-name {
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.sf-usage-model-val {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+}

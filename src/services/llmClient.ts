@@ -1,20 +1,25 @@
 import { requestUrl, RequestUrlResponse } from "obsidian";
 import {
+  AiCallUsage,
   FormatPreset,
   GeneratedPresetDraft,
   ModelConfig,
 } from "../types";
 import {
   buildChatCompletionsUrl,
+  extractUsageFromResponse,
   parseGeneratedPresetJson,
   stripOuterMarkdownFence,
 } from "./llmHelpers";
 
 export {
   buildChatCompletionsUrl,
+  extractUsageFromResponse,
   parseGeneratedPresetJson,
   stripOuterMarkdownFence,
 };
+
+export type UsageCallback = (usage: AiCallUsage, model: string) => void;
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -26,6 +31,7 @@ export interface ConnectionTestResult {
   latencyMs: number;
   message: string;
   replyPreview?: string;
+  usage?: AiCallUsage;
 }
 
 function validateModelConfig(config: ModelConfig): void {
@@ -69,7 +75,7 @@ async function callOpenAICompatible(
   config: ModelConfig,
   messages: ChatMessage[],
   options?: { maxTokens?: number; temperature?: number }
-): Promise<string> {
+): Promise<{ content: string; usage: AiCallUsage }> {
   validateModelConfig(config);
   const url = buildChatCompletionsUrl(config.baseUrl);
 
@@ -86,8 +92,21 @@ async function callOpenAICompatible(
     max_tokens: options?.maxTokens ?? config.maxTokens ?? 4096,
   };
 
-  // deepseek-reasoner ignores or rejects temperature in some gateways; keep safe for standard models
-  if (!config.model.includes("reasoner")) {
+  const thinkingMode =
+    config.providerId === "deepseek"
+      ? config.deepseekThinkingMode ?? "auto"
+      : "auto";
+
+  if (thinkingMode === "enabled") {
+    body.thinking = { type: "enabled" };
+  } else if (thinkingMode === "disabled") {
+    body.thinking = { type: "disabled" };
+  }
+
+  // Per DeepSeek docs, thinking mode and reasoner models do not accept temperature
+  const omitTemp =
+    thinkingMode === "enabled" || config.model.includes("reasoner");
+  if (!omitTemp) {
     body.temperature = options?.temperature ?? config.temperature ?? 0.3;
   }
 
@@ -130,7 +149,10 @@ async function callOpenAICompatible(
     throw new Error(`接口调用失败 (${response.status})：${errDetail}`);
   }
 
-  return extractAssistantContent(response.json);
+  return {
+    content: extractAssistantContent(response.json),
+    usage: extractUsageFromResponse(response.json),
+  };
 }
 
 export async function formatTextWithPreset(
@@ -138,7 +160,8 @@ export async function formatTextWithPreset(
   basePrompt: string,
   preset: FormatPreset,
   selectedText: string,
-  extraInstruction?: string
+  extraInstruction?: string,
+  onUsage?: UsageCallback
 ): Promise<string> {
   const systemParts = [
     basePrompt.trim(),
@@ -150,18 +173,20 @@ export async function formatTextWithPreset(
     userParts.push(`\n补充要求：${extraInstruction.trim()}`);
   }
 
-  const raw = await callOpenAICompatible(config, [
+  const { content, usage } = await callOpenAICompatible(config, [
     { role: "system", content: systemParts.join("\n") },
     { role: "user", content: userParts.join("\n") },
   ]);
 
-  return stripOuterMarkdownFence(raw);
+  onUsage?.(usage, config.model.trim());
+  return stripOuterMarkdownFence(content);
 }
 
 export async function generatePresetFromDescription(
   config: ModelConfig,
   naturalDescription: string,
-  targetMode: "auto" | "quick" | "ai" = "auto"
+  targetMode: "auto" | "quick" | "ai" = "auto",
+  onUsage?: UsageCallback
 ): Promise<GeneratedPresetDraft> {
   const modeHint =
     targetMode === "quick"
@@ -201,7 +226,7 @@ ${modeHint}
   "customPattern": "可选，若 category 为 custom 且需要额外正则匹配，提供 JavaScript 正则表达式字符串（不含首尾斜杠）；否则留空"
 }`;
 
-  const raw = await callOpenAICompatible(
+  const { content, usage } = await callOpenAICompatible(
     config,
     [
       { role: "system", content: systemPrompt },
@@ -213,24 +238,28 @@ ${modeHint}
     { temperature: 0.2, maxTokens: 1500 }
   );
 
-  return parseGeneratedPresetJson(raw);
+  onUsage?.(usage, config.model.trim());
+  return parseGeneratedPresetJson(content);
 }
 
 export async function testModelConnection(
-  config: ModelConfig
+  config: ModelConfig,
+  onUsage?: UsageCallback
 ): Promise<ConnectionTestResult> {
   const start = Date.now();
   try {
-    const reply = await callOpenAICompatible(
+    const { content, usage } = await callOpenAICompatible(
       config,
       [{ role: "user", content: "请仅回复：OK" }],
       { maxTokens: 16, temperature: 0 }
     );
+    onUsage?.(usage, config.model.trim());
     return {
       ok: true,
       latencyMs: Date.now() - start,
       message: "连接成功",
-      replyPreview: reply.trim().slice(0, 60),
+      replyPreview: content.trim().slice(0, 60),
+      usage,
     };
   } catch (err) {
     return {

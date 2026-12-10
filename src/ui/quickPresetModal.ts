@@ -1,5 +1,8 @@
 import { App, Modal, Notice, Setting } from "obsidian";
-import { generatePresetFromDescription } from "../services/llmClient";
+import {
+  generatePresetFromDescription,
+  UsageCallback,
+} from "../services/llmClient";
 import {
   FormatPreset,
   GeneratedPresetDraft,
@@ -22,6 +25,7 @@ const CATEGORY_LABELS: Record<PresetCategory, string> = {
 export interface QuickPresetModalOptions {
   app: App;
   modelConfig: ModelConfig;
+  onUsage?: UsageCallback;
   onSavePreset: (preset: FormatPreset) => Promise<void>;
 }
 
@@ -114,7 +118,8 @@ export class QuickPresetModal extends Modal {
         this.draft = await generatePresetFromDescription(
           this.opts.modelConfig,
           text,
-          this.targetMode
+          this.targetMode,
+          this.opts.onUsage
         );
         this.renderDraftForm();
         new Notice("预设草稿已生成，请检查并保存");
