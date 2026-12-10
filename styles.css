@@ -1290,3 +1290,342 @@ details[data-sf="branch-route"] > summary {
   font-variant-numeric: tabular-nums;
   font-size: 11.5px;
 }
+
+/* ===== Mermaid Large Preview Modal ===== */
+.sf-mermaid-clickable {
+  cursor: zoom-in;
+  transition: border-color 0.12s ease;
+}
+
+.sf-mermaid-clickable:hover {
+  border-color: var(--interactive-accent);
+}
+
+.modal.sf-mermaid-modal {
+  width: min(1160px, 94vw);
+  max-width: 94vw;
+}
+
+.sf-mermaid-modal-head h2 {
+  margin: 0 0 10px 0;
+  font-size: 17px;
+}
+
+.sf-mermaid-modal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sf-mermaid-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sf-mermaid-zoom-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  min-width: 40px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-mermaid-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sf-mermaid-append-btn {
+  height: 28px;
+  font-size: 12px;
+  padding: 0 12px;
+}
+
+.sf-mermaid-pan-hint {
+  font-size: 11px;
+  color: var(--text-faint);
+  margin-left: 6px;
+}
+
+.sf-mermaid-modal-viewport {
+  position: relative;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  height: 68vh;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.sf-mermaid-modal-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.sf-mermaid-modal-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.sf-mermaid-modal-stage .mermaid svg {
+  max-width: none !important;
+  height: auto;
+}
+
+/* ===== Branch Inline Stat Controls & Occurrences ===== */
+.sf-delta-pill-btn {
+  border: 1px solid transparent;
+  box-shadow: none !important;
+  height: auto;
+  cursor: pointer;
+}
+
+.sf-delta-pill-btn.is-active,
+.sf-delta-pill-btn:hover {
+  border-color: #3b82f6;
+}
+
+.sf-delta-occ-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 6px;
+  border-left: 1px solid var(--background-modifier-border);
+}
+
+.sf-outline-opt-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+  padding-left: 14px;
+}
+
+.sf-outline-opt-meta-txt {
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+
+.sf-branch-add-stat-btn {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 4px;
+  height: auto;
+  font-size: 10.5px;
+  color: var(--text-accent);
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.sf-branch-add-stat-btn:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+
+.sf-branch-stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+  padding-left: 14px;
+}
+
+.sf-branch-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px 1px 6px;
+  border-radius: 5px;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.24);
+  font-size: 10.5px;
+  color: #3b82f6;
+}
+
+.sf-branch-stat-lbl {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.sf-branch-stat-lbl:hover {
+  text-decoration: underline;
+}
+
+.sf-step-btn {
+  border: none !important;
+  box-shadow: none !important;
+  background: rgba(59, 130, 246, 0.14) !important;
+  color: inherit;
+  border-radius: 3px;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sf-step-btn:hover {
+  background: rgba(59, 130, 246, 0.28) !important;
+}
+
+.sf-branch-cum-meta {
+  padding-left: 14px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.sf-add-stat-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  padding-left: 14px;
+}
+
+.sf-add-stat-target {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  font-size: 11px;
+}
+
+.sf-add-stat-delta {
+  width: 50px;
+  height: 24px;
+  font-size: 11px;
+}
+
+.sf-add-stat-ok {
+  height: 24px;
+  font-size: 11px;
+  padding: 0 8px;
+}
+
+/* ===== Debug Logs Modal ===== */
+.modal.sf-debug-modal {
+  width: min(860px, 92vw);
+  max-width: 92vw;
+}
+
+.sf-debug-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sf-debug-head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.sf-debug-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.sf-danger-text {
+  color: #dc2626;
+}
+
+.sf-debug-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 68vh;
+  overflow-y: auto;
+}
+
+.sf-debug-item {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-primary);
+  padding: 6px 10px;
+}
+
+.sf-debug-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.sf-debug-status {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.sf-debug-status.is-ok {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+
+.sf-debug-status.is-err {
+  background: rgba(220, 38, 38, 0.14);
+  color: #dc2626;
+}
+
+.sf-debug-title {
+  flex: 1;
+  font-weight: 500;
+}
+
+.sf-debug-tokens {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sf-debug-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--background-modifier-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sf-debug-block-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.sf-debug-pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.sf-debug-pre.is-err {
+  color: #dc2626;
+}

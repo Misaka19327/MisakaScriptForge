@@ -12,17 +12,23 @@ import type ScriptForgePlugin from "../main";
 import { formatTextWithPreset } from "../services/llmClient";
 import {
   generateBranchMermaid,
-  upsertBranchMapInDocument,
 } from "../services/mermaidGenerator";
 import { parseDocumentStats } from "../services/scriptParser";
+import {
+  insertStatIntoBranchRoute,
+  updateStatDeltaInLine,
+} from "../services/statEditor";
+import { appendMermaidToDocumentEnd } from "../utils/diagramExport";
 import {
   BranchNode,
   DocumentStatsReport,
   FormatPreset,
   PresetCategory,
   SelectionSnapshot,
+  StatOccurrence,
 } from "../types";
 import { FormatResultModal } from "./formatModal";
+import { MermaidPreviewModal } from "./mermaidModal";
 import { QuickPresetModal } from "./quickPresetModal";
 
 export const VIEW_TYPE_SCRIPT_FORGE = "misaka-script-forge-sidebar-view";
@@ -56,6 +62,8 @@ export class ScriptForgeSidebarView extends ItemView {
   private latestReport: DocumentStatsReport | null = null;
   private expandedGroups = new Set<string>();
   private collapsedBranches = new Set<string>();
+  private expandedStatTarget: string | null = null;
+  private addingStatForRouteKey: string | null = null;
   private mermaidRenderComp: Component | null = null;
 
   private topBarEl!: HTMLElement;
@@ -214,6 +222,9 @@ export class ScriptForgeSidebarView extends ItemView {
         modelConfig: this.plugin.settings.modelConfig,
         onUsage: (usage, model) => {
           void this.plugin.recordAiUsage(usage, model);
+        },
+        onDebugLog: (entry) => {
+          void this.plugin.recordDebugLog(entry);
         },
         onSavePreset: async (preset) => {
           this.plugin.settings.presets.push(preset);
@@ -438,6 +449,9 @@ export class ScriptForgeSidebarView extends ItemView {
     const onUsage = (usage: Parameters<ScriptForgePlugin["recordAiUsage"]>[0], model: string) => {
       void this.plugin.recordAiUsage(usage, model);
     };
+    const onDebugLog = (entry: Parameters<ScriptForgePlugin["recordDebugLog"]>[0]) => {
+      void this.plugin.recordDebugLog(entry);
+    };
 
     try {
       const formatted = await formatTextWithPreset(
@@ -446,7 +460,8 @@ export class ScriptForgeSidebarView extends ItemView {
         preset,
         snapshot.text,
         this.extraInstruction.trim() || undefined,
-        onUsage
+        onUsage,
+        onDebugLog
       );
 
       this.isFormatting = false;
@@ -465,7 +480,8 @@ export class ScriptForgeSidebarView extends ItemView {
             preset,
             snapshot.text,
             overrideExtra ?? (this.extraInstruction.trim() || undefined),
-            onUsage
+            onUsage,
+            onDebugLog
           );
         },
         onConfirm: (finalText) => {
@@ -625,9 +641,35 @@ export class ScriptForgeSidebarView extends ItemView {
         this.plugin.settings.showBranchPresetCrossRef
       );
 
+      const openLargeModal = () => {
+        new MermaidPreviewModal({
+          app: this.app,
+          filePath: report.filePath,
+          fileTitle: report.fileTitle,
+          mermaidCode,
+          onAppendToDocumentEnd: (code) => {
+            const mdView = this.plugin.findMarkdownViewByPath(report.filePath);
+            if (!mdView) {
+              new Notice("未找到目标笔记编辑器。");
+              return false;
+            }
+            const editor = mdView.editor;
+            editor.setValue(appendMermaidToDocumentEnd(editor.getValue(), code));
+            return true;
+          },
+        }).open();
+      };
+
       const mermaidToolbar = branchSection.createDiv({
         cls: "sf-mermaid-bar",
       });
+      const expandBtn = mermaidToolbar.createEl("button", {
+        cls: "sf-mini-btn",
+      });
+      setIcon(expandBtn.createSpan({ cls: "sf-mini-btn-ico" }), "maximize-2");
+      expandBtn.createSpan({ text: "大图/导出" });
+      expandBtn.addEventListener("click", openLargeModal);
+
       const copyBtn = mermaidToolbar.createEl("button", {
         cls: "sf-mini-btn",
       });
@@ -640,32 +682,11 @@ export class ScriptForgeSidebarView extends ItemView {
         new Notice("已复制 Mermaid 代码");
       });
 
-      const insertBtn = mermaidToolbar.createEl("button", {
-        cls: "sf-mini-btn",
-      });
-      setIcon(insertBtn.createSpan({ cls: "sf-mini-btn-ico" }), "file-input");
-      insertBtn.createSpan({ text: "写入笔记" });
-      insertBtn.addEventListener("click", () => {
-        const mdView = this.plugin.findMarkdownViewByPath(report.filePath);
-        if (!mdView) {
-          new Notice("未找到目标笔记编辑器。");
-          return;
-        }
-        const editor = mdView.editor;
-        const res = upsertBranchMapInDocument(editor.getValue(), mermaidCode);
-        editor.setValue(res.content);
-        this.refreshStatsNow();
-        this.renderContent();
-        new Notice(
-          res.action === "updated"
-            ? "已同步更新笔记中的 Mermaid 分歧图"
-            : "已插入 Mermaid 分歧图到笔记开头"
-        );
-      });
-
       const mermaidBox = branchSection.createDiv({
-        cls: "sf-mermaid-box markdown-rendered",
+        cls: "sf-mermaid-box sf-mermaid-clickable markdown-rendered",
+        attr: { title: "点击打开大图弹窗（支持导出 PDF / JPG / Markdown 或附加到文档末尾）" },
       });
+      mermaidBox.addEventListener("click", openLargeModal);
       this.mermaidRenderComp = new Component();
       this.mermaidRenderComp.load();
       void MarkdownRenderer.render(
@@ -772,10 +793,38 @@ export class ScriptForgeSidebarView extends ItemView {
         const deltaRow = detailSection.createDiv({ cls: "sf-delta-flow" });
         for (const st of report.statAggregates) {
           const sign = st.delta > 0 ? "+" : "";
-          deltaRow.createSpan({
+          const isOpen = this.expandedStatTarget === st.target;
+          const pill = deltaRow.createEl("button", {
             text: `${st.target} ${sign}${st.delta}`,
-            cls: "sf-delta-pill",
+            cls: `sf-delta-pill sf-delta-pill-btn ${isOpen ? "is-active" : ""}`,
+            attr: { title: "点击查看/跳转所有变动位置" },
           });
+          pill.addEventListener("click", () => {
+            this.expandedStatTarget = isOpen ? null : st.target;
+            this.renderContent();
+          });
+        }
+
+        const activeStat = report.statAggregates.find(
+          (s) => s.target === this.expandedStatTarget
+        );
+        if (activeStat && activeStat.occurrences.length > 0) {
+          const occList = detailSection.createDiv({ cls: "sf-delta-occ-list" });
+          for (const occ of activeStat.occurrences) {
+            const occRow = occList.createDiv({ cls: "sf-stat-subrow" });
+            const sign = occ.delta >= 0 ? "+" : "";
+            occRow.createSpan({
+              text: `${occ.branchPath ?? "主线"} · ${sign}${occ.delta}`,
+              cls: "sf-stat-sublbl",
+            });
+            occRow.createSpan({
+              text: `L${occ.line + 1}`,
+              cls: "sf-stat-subdtl",
+            });
+            occRow.addEventListener("click", () => {
+              this.jumpToLine(report.filePath, occ.line);
+            });
+          }
         }
       }
 
@@ -814,7 +863,8 @@ export class ScriptForgeSidebarView extends ItemView {
     container: HTMLElement,
     node: BranchNode,
     filePath: string,
-    depth: number
+    depth: number,
+    inheritedStats: Map<string, number> = new Map()
   ): void {
     const nodeKey = `${node.id}:${node.line}`;
     const isCollapsed = this.collapsedBranches.has(nodeKey);
@@ -850,6 +900,9 @@ export class ScriptForgeSidebarView extends ItemView {
     });
 
     if (isCollapsed) return;
+
+    const existingTargets =
+      this.latestReport?.statAggregates.map((s) => s.target) ?? [];
 
     const optionsWrap = nodeEl.createDiv({ cls: "sf-outline-children" });
     for (const opt of node.options) {
@@ -900,23 +953,198 @@ export class ScriptForgeSidebarView extends ItemView {
         const ref = opt.presetCrossRef;
         const metaParts: string[] = [`${ref.charCount}字`];
         if (ref.dialogueCount > 0) metaParts.push(`${ref.dialogueCount}句`);
-        for (const st of ref.statChanges.slice(0, 2)) metaParts.push(st);
         for (const tp of ref.gameTips.slice(0, 1)) metaParts.push(tp);
         for (const ch of ref.customHits.slice(0, 1)) metaParts.push(ch);
 
-        optEl.createDiv({
+        const metaRow = optEl.createDiv({ cls: "sf-outline-opt-meta-row" });
+        metaRow.createSpan({
           text: metaParts.join(" · "),
-          cls: "sf-outline-opt-meta",
+          cls: "sf-outline-opt-meta-txt",
         });
+
+        const routeKey = `${nodeKey}:${opt.indexLabel}:${opt.routeLine}`;
+        const addBtn = metaRow.createEl("button", {
+          text: "+ 数值",
+          cls: "sf-branch-add-stat-btn",
+          attr: { title: "在此分支路线内快速添加数值变动" },
+        });
+        addBtn.addEventListener("click", () => {
+          this.addingStatForRouteKey =
+            this.addingStatForRouteKey === routeKey ? null : routeKey;
+          this.renderContent();
+        });
+
+        // Interactive stat occurrence chips inside this branch route
+        if (ref.statOccurrences.length > 0) {
+          const statList = optEl.createDiv({ cls: "sf-branch-stat-row" });
+          for (const occ of ref.statOccurrences) {
+            const chip = statList.createDiv({ cls: "sf-branch-stat-chip" });
+            const sign = occ.delta >= 0 ? "+" : "";
+            const jumpLbl = chip.createSpan({
+              text: `${occ.target} ${sign}${occ.delta}`,
+              cls: "sf-branch-stat-lbl",
+              attr: { title: `点击跳转到第 ${occ.line + 1} 行` },
+            });
+            jumpLbl.addEventListener("click", () => {
+              this.jumpToLine(filePath, occ.line);
+            });
+
+            const minusBtn = chip.createEl("button", {
+              text: "-",
+              cls: "sf-step-btn",
+              attr: { title: "数值 -1" },
+            });
+            minusBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              this.adjustStatInEditor(filePath, occ, -1);
+            });
+
+            const plusBtn = chip.createEl("button", {
+              text: "+",
+              cls: "sf-step-btn",
+              attr: { title: "数值 +1" },
+            });
+            plusBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              this.adjustStatInEditor(filePath, occ, +1);
+            });
+          }
+        }
+
+        // Cumulative stats preview when nested inside parent branch(es)
+        if (depth > 0 && (inheritedStats.size > 0 || ref.statOccurrences.length > 0)) {
+          const combined = new Map(inheritedStats);
+          for (const occ of ref.statOccurrences) {
+            combined.set(occ.target, (combined.get(occ.target) ?? 0) + occ.delta);
+          }
+          if (combined.size > 0) {
+            const cumStr = Array.from(combined.entries())
+              .map(([k, v]) => `${k}${v >= 0 ? "+" : ""}${v}`)
+              .join(" · ");
+            optEl.createDiv({
+              text: `累计: ${cumStr}`,
+              cls: "sf-branch-cum-meta",
+            });
+          }
+        }
+
+        // Inline add-stat form
+        if (this.addingStatForRouteKey === routeKey) {
+          const form = optEl.createDiv({ cls: "sf-add-stat-form" });
+          const dlId = `sf-stat-targets-${Date.now()}`;
+          const datalist = form.createEl("datalist", { attr: { id: dlId } });
+          for (const t of existingTargets) {
+            datalist.createEl("option", { value: t });
+          }
+          const targetInput = form.createEl("input", {
+            type: "text",
+            placeholder: "属性名（如：哥伦比亚好感）",
+            cls: "sf-add-stat-target",
+            attr: { list: dlId },
+          });
+          if (existingTargets.length > 0) {
+            targetInput.value = existingTargets[0];
+          }
+          const deltaInput = form.createEl("input", {
+            type: "number",
+            value: "1",
+            cls: "sf-add-stat-delta",
+          });
+          const okBtn = form.createEl("button", {
+            text: "添加",
+            cls: "mod-cta sf-add-stat-ok",
+          });
+          okBtn.addEventListener("click", () => {
+            const targetName = targetInput.value.trim();
+            const val = Number(deltaInput.value);
+            if (!targetName || Number.isNaN(val)) {
+              new Notice("请填写有效的属性名称和数值");
+              return;
+            }
+            this.insertStatInEditor(
+              filePath,
+              opt.routeLine!,
+              opt.routeEndLine ?? opt.routeLine!,
+              targetName,
+              val
+            );
+          });
+        }
       }
 
       if (opt.childBranches.length > 0) {
+        const nextInherited = new Map(inheritedStats);
+        for (const occ of opt.presetCrossRef.statOccurrences) {
+          nextInherited.set(
+            occ.target,
+            (nextInherited.get(occ.target) ?? 0) + occ.delta
+          );
+        }
         const subWrap = optEl.createDiv({ cls: "sf-outline-sub" });
         for (const child of opt.childBranches) {
-          this.renderBranchNode(subWrap, child, filePath, depth + 1);
+          this.renderBranchNode(
+            subWrap,
+            child,
+            filePath,
+            depth + 1,
+            nextInherited
+          );
         }
       }
     }
+  }
+
+  private adjustStatInEditor(
+    filePath: string,
+    occ: StatOccurrence,
+    deltaOffset: number
+  ): void {
+    const mdView = this.plugin.findMarkdownViewByPath(filePath);
+    if (!mdView) {
+      new Notice("未找到目标笔记编辑器。");
+      return;
+    }
+    const editor = mdView.editor;
+    const lineText = editor.getLine(occ.line);
+    const updated = updateStatDeltaInLine(
+      lineText,
+      occ.target,
+      occ.delta + deltaOffset
+    );
+    if (!updated) {
+      new Notice("该行数值格式已变化，请先刷新统计后重试。");
+      return;
+    }
+    editor.setLine(occ.line, updated);
+    this.refreshStatsNow();
+    this.renderContent();
+  }
+
+  private insertStatInEditor(
+    filePath: string,
+    routeLine: number,
+    routeEndLine: number,
+    target: string,
+    delta: number
+  ): void {
+    const mdView = this.plugin.findMarkdownViewByPath(filePath);
+    if (!mdView) {
+      new Notice("未找到目标笔记编辑器。");
+      return;
+    }
+    const editor = mdView.editor;
+    const nextDoc = insertStatIntoBranchRoute(
+      editor.getValue(),
+      routeLine,
+      routeEndLine,
+      target,
+      delta
+    );
+    editor.setValue(nextDoc);
+    this.addingStatForRouteKey = null;
+    this.refreshStatsNow();
+    this.renderContent();
+    new Notice(`已在分支路线插入数值：${target}${delta >= 0 ? "+" : ""}${delta}`);
   }
 
   private jumpToLine(filePath: string, line: number): void {

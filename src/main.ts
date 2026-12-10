@@ -7,6 +7,7 @@ import {
 import { accumulateUsageStats } from "./services/llmHelpers";
 import {
   AiCallUsage,
+  DebugLogEntry,
   FormatPreset,
   ScriptForgeSettings,
   SelectionSnapshot,
@@ -65,6 +66,9 @@ export default class ScriptForgePlugin extends Plugin {
           modelConfig: this.settings.modelConfig,
           onUsage: (usage, model) => {
             void this.recordAiUsage(usage, model);
+          },
+          onDebugLog: (entry) => {
+            void this.recordDebugLog(entry);
           },
           onSavePreset: async (preset) => {
             this.settings.presets.push(preset);
@@ -190,6 +194,47 @@ export default class ScriptForgePlugin extends Plugin {
   public async resetAiUsage(): Promise<void> {
     this.settings.usageStats = createEmptyUsageStats();
     await this.saveData(this.settings);
+  }
+
+  private getDebugLogPath(): string {
+    const dir =
+      this.manifest.dir ||
+      `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+    return `${dir}/debug-logs.json`;
+  }
+
+  public async loadDebugLogs(): Promise<DebugLogEntry[]> {
+    const path = this.getDebugLogPath();
+    try {
+      const adapter = this.app.vault.adapter;
+      if (!(await adapter.exists(path))) {
+        return [];
+      }
+      const raw = await adapter.read(path);
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as DebugLogEntry[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public async recordDebugLog(entry: DebugLogEntry): Promise<void> {
+    if (!this.settings.debugMode) return;
+    const maxEntries = Math.max(5, this.settings.debugMaxEntries || 30);
+    const logs = await this.loadDebugLogs();
+    const updated = [entry, ...logs].slice(0, maxEntries);
+    await this.app.vault.adapter.write(
+      this.getDebugLogPath(),
+      JSON.stringify(updated, null, 2)
+    );
+  }
+
+  public async clearDebugLogs(): Promise<void> {
+    const path = this.getDebugLogPath();
+    const adapter = this.app.vault.adapter;
+    if (await adapter.exists(path)) {
+      await adapter.remove(path);
+    }
   }
 
   async activateSidebarView(): Promise<void> {

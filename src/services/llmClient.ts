@@ -1,6 +1,7 @@
 import { requestUrl, RequestUrlResponse } from "obsidian";
 import {
   AiCallUsage,
+  DebugLogEntry,
   FormatPreset,
   GeneratedPresetDraft,
   ModelConfig,
@@ -20,6 +21,7 @@ export {
 };
 
 export type UsageCallback = (usage: AiCallUsage, model: string) => void;
+export type DebugLogCallback = (entry: DebugLogEntry) => void;
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -49,7 +51,10 @@ function validateModelConfig(config: ModelConfig): void {
   }
 }
 
-function extractAssistantContent(data: unknown): string {
+function extractAssistantContent(data: unknown): {
+  content: string;
+  reasoningContent?: string;
+} {
   if (!data || typeof data !== "object") {
     throw new Error("模型返回了空响应体。");
   }
@@ -65,17 +70,25 @@ function extractAssistantContent(data: unknown): string {
   }
   const choice = obj.choices?.[0];
   const content = choice?.message?.content ?? choice?.text ?? "";
+  const reasoningContent = choice?.message?.reasoning_content;
   if (!content.trim()) {
     throw new Error("模型返回内容为空，请检查模型名称或提示词。");
   }
-  return content;
+  return { content, reasoningContent };
 }
 
 async function callOpenAICompatible(
   config: ModelConfig,
   messages: ChatMessage[],
-  options?: { maxTokens?: number; temperature?: number }
+  options?: {
+    maxTokens?: number;
+    temperature?: number;
+    action?: DebugLogEntry["action"];
+    presetName?: string;
+    onDebugLog?: DebugLogCallback;
+  }
 ): Promise<{ content: string; usage: AiCallUsage }> {
+  const startTime = Date.now();
   validateModelConfig(config);
   const url = buildChatCompletionsUrl(config.baseUrl);
 
@@ -110,6 +123,23 @@ async function callOpenAICompatible(
     body.temperature = options?.temperature ?? config.temperature ?? 0.3;
   }
 
+  const emitDebug = (partial: Partial<DebugLogEntry>) => {
+    if (!options?.onDebugLog) return;
+    options.onDebugLog({
+      id: `dbg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: Date.now(),
+      action: options.action ?? "format",
+      presetName: options.presetName,
+      providerId: config.providerId,
+      model: config.model.trim(),
+      url,
+      requestBody: body,
+      latencyMs: Date.now() - startTime,
+      ok: true,
+      ...partial,
+    });
+  };
+
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
   const timeoutMs = Math.max(5000, config.timeoutMs || 60000);
 
@@ -130,6 +160,10 @@ async function callOpenAICompatible(
   let response: RequestUrlResponse;
   try {
     response = await Promise.race([requestPromise, timeoutPromise]);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    emitDebug({ ok: false, error: msg });
+    throw err;
   } finally {
     if (timeoutHandle) {
       clearTimeout(timeoutHandle);
@@ -146,13 +180,26 @@ async function callOpenAICompatible(
     } catch {
       // keep raw text
     }
-    throw new Error(`接口调用失败 (${response.status})：${errDetail}`);
+    const errMsg = `接口调用失败 (${response.status})：${errDetail}`;
+    emitDebug({ ok: false, error: errMsg, rawResponseContent: response.text });
+    throw new Error(errMsg);
   }
 
-  return {
-    content: extractAssistantContent(response.json),
-    usage: extractUsageFromResponse(response.json),
-  };
+  try {
+    const { content, reasoningContent } = extractAssistantContent(response.json);
+    const usage = extractUsageFromResponse(response.json);
+    emitDebug({
+      ok: true,
+      rawResponseContent: content,
+      reasoningContent,
+      usage,
+    });
+    return { content, usage };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    emitDebug({ ok: false, error: msg, rawResponseContent: response.text });
+    throw err;
+  }
 }
 
 export async function formatTextWithPreset(
@@ -161,7 +208,8 @@ export async function formatTextWithPreset(
   preset: FormatPreset,
   selectedText: string,
   extraInstruction?: string,
-  onUsage?: UsageCallback
+  onUsage?: UsageCallback,
+  onDebugLog?: DebugLogCallback
 ): Promise<string> {
   const systemParts = [
     basePrompt.trim(),
@@ -173,10 +221,14 @@ export async function formatTextWithPreset(
     userParts.push(`\n补充要求：${extraInstruction.trim()}`);
   }
 
-  const { content, usage } = await callOpenAICompatible(config, [
-    { role: "system", content: systemParts.join("\n") },
-    { role: "user", content: userParts.join("\n") },
-  ]);
+  const { content, usage } = await callOpenAICompatible(
+    config,
+    [
+      { role: "system", content: systemParts.join("\n") },
+      { role: "user", content: userParts.join("\n") },
+    ],
+    { action: "format", presetName: preset.name, onDebugLog }
+  );
 
   onUsage?.(usage, config.model.trim());
   return stripOuterMarkdownFence(content);
@@ -186,7 +238,8 @@ export async function generatePresetFromDescription(
   config: ModelConfig,
   naturalDescription: string,
   targetMode: "auto" | "quick" | "ai" = "auto",
-  onUsage?: UsageCallback
+  onUsage?: UsageCallback,
+  onDebugLog?: DebugLogCallback
 ): Promise<GeneratedPresetDraft> {
   const modeHint =
     targetMode === "quick"
@@ -235,7 +288,7 @@ ${modeHint}
         content: `请根据以下描述创建一个格式化预设：\n${naturalDescription.trim()}`,
       },
     ],
-    { temperature: 0.2, maxTokens: 1500 }
+    { temperature: 0.2, maxTokens: 1500, action: "preset-gen", onDebugLog }
   );
 
   onUsage?.(usage, config.model.trim());
@@ -244,14 +297,15 @@ ${modeHint}
 
 export async function testModelConnection(
   config: ModelConfig,
-  onUsage?: UsageCallback
+  onUsage?: UsageCallback,
+  onDebugLog?: DebugLogCallback
 ): Promise<ConnectionTestResult> {
   const start = Date.now();
   try {
     const { content, usage } = await callOpenAICompatible(
       config,
       [{ role: "user", content: "请仅回复：OK" }],
-      { maxTokens: 16, temperature: 0 }
+      { maxTokens: 16, temperature: 0, action: "test", onDebugLog }
     );
     onUsage?.(usage, config.model.trim());
     return {

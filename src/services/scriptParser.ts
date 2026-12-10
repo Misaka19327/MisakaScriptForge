@@ -8,6 +8,7 @@ import {
   ParsedPresetStatItem,
   PresetStatsGroup,
   StatAggregate,
+  StatOccurrence,
 } from "../types";
 import { BRANCH_MAP_END, BRANCH_MAP_START } from "./mermaidGenerator";
 
@@ -55,7 +56,9 @@ const WORD_BRANCH_HEADER_RE = /[（(]分支选项\s*(\d+)[）)]/;
 const WORD_OPTION_LINE_RE = /^\s*(\d+)\s*[.、\-]\s*(.+)$/;
 
 const ROUTE_HEADING_RE =
-  /^\s*#{2,6}\s*↳\s*([A-Za-z0-9_\u4e00-\u9fa5-]+)\s*[：:]\s*(.*)$/;
+  /^\s*#{2,6}\s*(?:(?:↳|路线|分支)\s*#?([A-Za-z]\d+(?:-\d+)?)|#([A-Za-z]\d+(?:-\d+)?)|([A-Za-z]\d+-\d+))\s*(?:[：:·\-—]\s*(.*))?$/;
+const HEADING_ARROW_ROUTE_RE =
+  /^\s*#{2,6}\s*(?:→\s*(\d+)\s*[-—–.：:]?\s*(.+)|(\d+)\s*→\s*(.+))$/;
 const DETAILS_OPEN_RE = /^\s*<details\b([^>]*)>/i;
 const DETAILS_CLOSE_RE = /^\s*<\/details>/i;
 const SUMMARY_RE = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i;
@@ -541,15 +544,33 @@ function collectRawBranchesAndRoutes(
       }
     }
 
-    // 4. Structured route heading: #### ↳ B1-1：...
+    // 4. Structured route heading: #### ↳ B1-1：..., #### 路线 B1-1：..., #### 分支 B2-1, #### #B1-2 · ..., ## B4-2
     const routeHeadingMatch = line.match(ROUTE_HEADING_RE);
     if (routeHeadingMatch) {
-      const targetId = routeHeadingMatch[1].trim();
+      const targetId = (
+        routeHeadingMatch[1] ||
+        routeHeadingMatch[2] ||
+        routeHeadingMatch[3] ||
+        ""
+      ).trim();
       const idxMatch = targetId.match(/-(\d+)$/);
       routes.push({
         targetId,
         indexLabel: idxMatch?.[1],
-        titleText: routeHeadingMatch[2].trim(),
+        titleText: (routeHeadingMatch[4] || "").trim(),
+        line: i,
+      });
+      continue;
+    }
+
+    // 4b. Heading arrow route: #### → 1-「...」 or #### 1→ ...
+    const headingArrowMatch = line.match(HEADING_ARROW_ROUTE_RE);
+    if (headingArrowMatch) {
+      const idx = (headingArrowMatch[1] || headingArrowMatch[3] || "").trim();
+      const titleText = (headingArrowMatch[2] || headingArrowMatch[4] || "").trim();
+      routes.push({
+        indexLabel: idx || undefined,
+        titleText,
         line: i,
       });
       continue;
@@ -615,9 +636,16 @@ function summarizeRangeForPresets(
   const dialogueCount = facts.dialogues.filter(
     (d) => d.line >= startLine && d.line <= endLine
   ).length;
-  const statChanges = facts.stats
-    .filter((s) => s.line >= startLine && s.line <= endLine)
-    .map((s) => s.raw);
+  const matchingStats = facts.stats.filter(
+    (s) => s.line >= startLine && s.line <= endLine
+  );
+  const statChanges = matchingStats.map((s) => s.raw);
+  const statOccurrences: StatOccurrence[] = matchingStats.map((s) => ({
+    line: s.line,
+    raw: s.raw,
+    target: s.target,
+    delta: s.delta,
+  }));
   const gameTips = facts.tips
     .filter((t) => t.line >= startLine && t.line <= endLine)
     .map((t) => t.text);
@@ -656,6 +684,7 @@ function summarizeRangeForPresets(
     dialogueCount,
     sceneNames,
     statChanges,
+    statOccurrences,
     gameTips,
     customHits,
   };
@@ -697,30 +726,45 @@ function buildBranchTree(
 
   const resolvedList: ResolvedBranchData[] = declarations.map(
     (decl, declIdx) => {
-      const nextDeclLine =
-        declIdx + 1 < declarations.length
-          ? declarations[declIdx + 1].line
-          : lines.length;
+      const nextDecl =
+        declIdx + 1 < declarations.length ? declarations[declIdx + 1] : null;
+      const nextDeclLine = nextDecl ? nextDecl.line : lines.length;
+      const nextIsSubBranch =
+        nextDecl !== null &&
+        nextDecl.id.length > decl.id.length &&
+        nextDecl.id.toLowerCase().startsWith(decl.id.toLowerCase());
 
       const matchedOptions = decl.options.map((opt) => {
         let matchedRoute: RawRouteAnchor | undefined;
 
-        if (opt.targetId) {
-          matchedRoute = routes.find(
+        const findRoute = (
+          predicate: (r: RawRouteAnchor) => boolean
+        ): RawRouteAnchor | undefined => {
+          const beforeNext = routes.find(
             (r) =>
               !usedRouteLines.has(r.line) &&
               r.line > decl.endDeclLine &&
-              r.targetId?.toLowerCase() === opt.targetId?.toLowerCase()
+              r.line < nextDeclLine &&
+              predicate(r)
+          );
+          if (beforeNext) return beforeNext;
+          if (!nextIsSubBranch) return undefined;
+          return routes.find(
+            (r) =>
+              !usedRouteLines.has(r.line) &&
+              r.line > decl.endDeclLine &&
+              predicate(r)
+          );
+        };
+
+        if (opt.targetId) {
+          matchedRoute = findRoute(
+            (r) => r.targetId?.toLowerCase() === opt.targetId?.toLowerCase()
           );
         }
 
         if (!matchedRoute) {
-          matchedRoute = routes.find(
-            (r) =>
-              !usedRouteLines.has(r.line) &&
-              r.line > decl.endDeclLine &&
-              r.indexLabel === opt.indexLabel
-          );
+          matchedRoute = findRoute((r) => r.indexLabel === opt.indexLabel);
         }
 
         if (!matchedRoute) {
@@ -728,13 +772,10 @@ function buildBranchTree(
             .replace(/[「」“”"'.。！？!?\s]/g, "")
             .slice(0, 6);
           if (snippet.length >= 2) {
-            matchedRoute = routes.find(
-              (r) =>
-                !usedRouteLines.has(r.line) &&
-                r.line > decl.endDeclLine &&
-                r.titleText
-                  .replace(/[「」“”"'.。！？!?\s]/g, "")
-                  .includes(snippet)
+            matchedRoute = findRoute((r) =>
+              r.titleText
+                .replace(/[「」“”"'.。！？!?\s]/g, "")
+                .includes(snippet)
             );
           }
         }
@@ -780,16 +821,17 @@ function buildBranchTree(
           if (opt.explicitEndLine === undefined) {
             endLimit = mergeAfter.line;
           }
-        } else if (
-          opt.explicitEndLine === undefined &&
-          !nextSiblingRoute &&
-          nextDeclLine > opt.routeLine
-        ) {
-          const sceneAfter = facts.scenes.find(
-            (s) => s.line > opt.routeLine! && s.line < nextDeclLine
+        } else if (opt.explicitEndLine === undefined && !nextSiblingRoute) {
+          const declAfterRoute = declarations.find(
+            (d) => d.line > opt.routeLine!
           );
-          if (sceneAfter && nextDeclLine - opt.routeLine > 40) {
-            endLimit = Math.min(endLimit, nextDeclLine - 1);
+          if (declAfterRoute) {
+            const isSub =
+              declAfterRoute.id.length > decl.id.length &&
+              declAfterRoute.id.toLowerCase().startsWith(decl.id.toLowerCase());
+            if (!isSub) {
+              endLimit = Math.min(endLimit, declAfterRoute.line - 1);
+            }
           }
         }
 
@@ -837,6 +879,7 @@ function buildBranchTree(
               dialogueCount: 0,
               sceneNames: [],
               statChanges: [],
+              statOccurrences: [],
               gameTips: [],
               customHits: [],
             };
@@ -1155,15 +1198,45 @@ export function parseDocumentStats(
     (a, b) => b.count - a.count
   );
 
+  const findBranchPathForLine = (
+    nodes: BranchNode[],
+    lineNum: number
+  ): string | undefined => {
+    for (const node of nodes) {
+      for (const opt of node.options) {
+        if (
+          opt.routeLine !== undefined &&
+          opt.routeEndLine !== undefined &&
+          lineNum >= opt.routeLine &&
+          lineNum <= opt.routeEndLine
+        ) {
+          const deeper = findBranchPathForLine(opt.childBranches, lineNum);
+          if (deeper) return deeper;
+          const shortOpt =
+            opt.text.length > 14 ? opt.text.slice(0, 14) + "…" : opt.text;
+          return `${node.id} · ${opt.indexLabel}. ${shortOpt}`;
+        }
+      }
+    }
+    return undefined;
+  };
+
   const statMap = new Map<string, StatAggregate>();
   for (const s of facts.stats) {
     let entry = statMap.get(s.target);
     if (!entry) {
-      entry = { target: s.target, delta: 0, count: 0 };
+      entry = { target: s.target, delta: 0, count: 0, occurrences: [] };
       statMap.set(s.target, entry);
     }
     entry.delta += s.delta;
     entry.count++;
+    entry.occurrences.push({
+      line: s.line,
+      raw: s.raw,
+      target: s.target,
+      delta: s.delta,
+      branchPath: findBranchPathForLine(branchTrees, s.line) ?? "主线",
+    });
   }
   const statAggregates = Array.from(statMap.values()).sort(
     (a, b) => b.count - a.count

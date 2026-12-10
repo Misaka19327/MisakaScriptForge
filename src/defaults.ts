@@ -87,10 +87,11 @@ export const DEFAULT_BASE_PROMPT = `你是一位专业的文字游戏 / 视觉�
    - 场景标记：独占一行写作 \`{场景名}\` 或 \`<span style="display:inline-block;padding:2px 10px;border-radius:999px;background:rgba(128,128,128,0.16);font-weight:600;" data-sf="scene">{场景名}</span>\`。
    - 数值变动（蓝色显示）：\`<span style="color:#2563eb;font-weight:600;" data-sf="stat">目标属性+N</span>\`（如 \`<span style="color:#2563eb;font-weight:600;" data-sf="stat">哥伦比亚好感+1</span>\`）。
    - 游戏提示 / 解锁（红色下划线显示）：\`<u style="color:#dc2626;font-weight:600;" data-sf="tip">提示内容</u>\`（如 \`<u style="color:#dc2626;font-weight:600;" data-sf="tip">获得物品“地铁卡”</u>\`、\`<u style="color:#dc2626;font-weight:600;" data-sf="tip">解锁角色：【库塔尔】</u>\`）。
-   - 分支选项块：
+   - 分支选项与路线锚点（务必严格遵守编号与前缀，同段内多处分支请顺延使用 B1、B2、B3……）：
      > [!branch] 分支 B1：分支主题
      > - \`1.\` 选项一文案 \`→ #B1-1\`
      > - \`2.\` 选项二文案 \`→ #B1-2\`
+     每条分支路线紧跟其后，必须使用 \`#### ↳ B1-1：选项一文案\`（或折叠块 \`<details data-sf="branch-route" data-sf-target="B1-1"><summary>↳ B1-1：选项一文案</summary>...</details>\`）作为路线起点，不要使用 \`#### 路线\`、\`#### 分支\` 或 \`## B4-2\` 等自创标题；若分支后续汇合回主线，在路线末尾标注 \`> ↪ 汇合至：#主线继续\`。
    - 手机 / 特殊消息界面：使用 Callout 块 \`> [!phone] 手机界面\` 或彩色 HTML 气泡卡片。`;
 
 export const DEFAULT_PRESETS: FormatPreset[] = [
@@ -196,7 +197,7 @@ export const DEFAULT_PRESETS: FormatPreset[] = [
 - 将好感度、属性增减整理为蓝色 HTML：\`<span style="color:#2563eb;font-weight:600;" data-sf="stat" data-sf-preset="composite-script">角色/属性+N</span>\`；
 - 将物品获得、人物/功能解锁、隐藏数值变化整理为红色下划线 HTML：\`<u style="color:#dc2626;font-weight:600;" data-sf="tip" data-sf-preset="composite-script">提示内容</u>\`；
 - 若出现手机聊天/消息弹窗，整理为 \`> [!phone] 手机界面\`；
-- 若出现玩家选择/分歧，整理为 \`> [!branch]\` + 路线段落。`,
+- 若出现玩家选择/分歧，必须成对输出 \`> [!branch] 分支 B1：主题\`（多处分支顺延 B1/B2/B3）与对应的 \`#### ↳ B1-1：选项文案\` 路线段落（若各分支汇合，末尾加 \`> ↪ 汇合至：#主线继续\`）。`,
   },
   {
     id: "dialogue-narration",
@@ -351,4 +352,6 @@ export const DEFAULT_SETTINGS: ScriptForgeSettings = {
   statsRefreshIntervalSec: 10,
   autoRefreshStats: true,
   showBranchPresetCrossRef: true,
+  debugMode: false,
+  debugMaxEntries: 30,
 };

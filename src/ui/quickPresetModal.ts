@@ -1,5 +1,6 @@
 import { App, Modal, Notice, Setting } from "obsidian";
 import {
+  DebugLogCallback,
   generatePresetFromDescription,
   UsageCallback,
 } from "../services/llmClient";
@@ -26,6 +27,7 @@ export interface QuickPresetModalOptions {
   app: App;
   modelConfig: ModelConfig;
   onUsage?: UsageCallback;
+  onDebugLog?: DebugLogCallback;
   onSavePreset: (preset: FormatPreset) => Promise<void>;
 }
 
@@ -119,7 +121,8 @@ export class QuickPresetModal extends Modal {
           this.opts.modelConfig,
           text,
           this.targetMode,
-          this.opts.onUsage
+          this.opts.onUsage,
+          this.opts.onDebugLog
         );
         this.renderDraftForm();
         new Notice("预设草稿已生成，请检查并保存");

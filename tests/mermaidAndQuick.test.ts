@@ -7,6 +7,10 @@ import {
   generateBranchMermaid,
   upsertBranchMapInDocument,
 } from "../src/services/mermaidGenerator.ts";
+import {
+  appendMermaidToDocumentEnd,
+  buildSingleImagePdf,
+} from "../src/utils/diagramExport.ts";
 import { parseDocumentStats } from "../src/services/scriptParser.ts";
 import {
   applyQuickTemplate,
@@ -108,4 +112,22 @@ title: 序
     second.content.split(BRANCH_MAP_START).length - 1,
     1
   );
+});
+
+test("appendMermaidToDocumentEnd appends static mermaid block without auto-refresh markers", () => {
+  const doc = "# 第一章\n\n正文内容。";
+  const appended = appendMermaidToDocumentEnd(doc, "flowchart TD\n  B1-->R1");
+  assert.ok(appended.startsWith("# 第一章\n\n正文内容。\n\n```mermaid\nflowchart TD"));
+  assert.ok(!appended.includes(BRANCH_MAP_START));
+  assert.ok(!appended.includes(BRANCH_MAP_END));
+});
+
+test("buildSingleImagePdf generates valid single-page PDF with DCTDecode JPEG stream", () => {
+  const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9]);
+  const pdfBytes = buildSingleImagePdf(fakeJpeg, 1200, 800);
+  const text = new TextDecoder().decode(pdfBytes);
+  assert.ok(text.startsWith("%PDF-1.4"));
+  assert.ok(text.includes("/Subtype /Image /Width 1200 /Height 800"));
+  assert.ok(text.includes("/Filter /DCTDecode /Length 8"));
+  assert.ok(text.trimEnd().endsWith("%%EOF"));
 });

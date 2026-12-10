@@ -11,6 +11,7 @@ await esbuild.build({
     "tests/scriptParser.test.ts",
     "tests/llmHelpers.test.ts",
     "tests/mermaidAndQuick.test.ts",
+    "tests/statEditor.test.ts",
   ],
   outdir: outDir,
   bundle: true,
@@ -26,6 +27,7 @@ const result = spawnSync(
     path.join(outDir, "scriptParser.test.js"),
     path.join(outDir, "llmHelpers.test.js"),
     path.join(outDir, "mermaidAndQuick.test.js"),
+    path.join(outDir, "statEditor.test.js"),
   ],
   { stdio: "inherit" }
 );

@@ -93,6 +93,25 @@ export interface ScriptForgeSettings {
   autoRefreshStats: boolean;
   showBranchPresetCrossRef: boolean;
   usageStats: AiUsageStats;
+  debugMode: boolean;
+  debugMaxEntries: number;
+}
+
+export interface DebugLogEntry {
+  id: string;
+  timestamp: number;
+  action: "format" | "preset-gen" | "test";
+  presetName?: string;
+  providerId: ModelProviderPresetId;
+  model: string;
+  url: string;
+  requestBody: Record<string, unknown>;
+  rawResponseContent?: string;
+  reasoningContent?: string;
+  usage?: AiCallUsage;
+  latencyMs: number;
+  ok: boolean;
+  error?: string;
 }
 
 export interface EditorPositionSnapshot {
@@ -125,11 +144,20 @@ export interface PresetStatsGroup {
   items: ParsedPresetStatItem[];
 }
 
+export interface StatOccurrence {
+  line: number;
+  raw: string;
+  target: string;
+  delta: number;
+  branchPath?: string;
+}
+
 export interface BranchPathPresetSummary {
   charCount: number;
   dialogueCount: number;
   sceneNames: string[];
   statChanges: string[];
+  statOccurrences: StatOccurrence[];
   gameTips: string[];
   customHits: string[];
 }
@@ -163,6 +191,7 @@ export interface StatAggregate {
   target: string;
   delta: number;
   count: number;
+  occurrences: StatOccurrence[];
 }
 
 export interface DocumentStatsReport {

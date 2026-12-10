@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_PRESETS } from "../src/defaults.ts";
+import { generateBranchMermaid } from "../src/services/mermaidGenerator.ts";
 import { parseDocumentStats } from "../src/services/scriptParser.ts";
 import { FormatPreset } from "../src/types.ts";
 
@@ -162,4 +163,72 @@ test("parseDocumentStats remains backward compatible with backtick badges and Wo
     report.branchTrees[0].options[2].presetCrossRef.dialogueCount,
     1
   );
+});
+
+test("parseDocumentStats resolves varied route headings (路线/分支/#B/→/bare ID) and connects sequential Mermaid spine", () => {
+  const realDoc = `
+> [!branch] 分支 B1：是否查看手机消息
+> - \`1.\` 看一下吧 \`→ #B1-1\`
+> - \`2.\` 没必要 \`→ #B1-2\`
+
+#### 路线 B1-1：看一下吧
+**【笨蛋】：** 你到家了吗？
+
+> [!branch] 分支 B1：门外的人
+> - \`2.\` 算了吧 \`→ #B1-2\`
+
+#### #B1-2 · 算了吧
+**【 】：** 她不想管了。
+
+> [!branch] 分支 B2：桑多涅的回应
+> - \`1.\` 「为什么在我床上？」 \`→ #B2-1\`
+> - \`2.\` 「立刻出去。」 \`→ #B2-2\`
+
+#### 分支 B2-1
+**【库塔尔】：** 我不知道。
+
+#### 分支 B2-2
+**【库塔尔】：** ……好。
+
+> [!branch] 分支 B3：要不要让哥伦比娅来
+> - \`1.\` 「好，联系你。」 \`→ #B3-1\`
+> - \`2.\` 「今天不行。」 \`→ #B3-2\`
+
+#### → 1-「好，联系你。」
+**【笨蛋】：** 我等你哦。
+
+#### → 2-「今天不行。」
+**【笨蛋】：** 好吧。
+
+> [!branch] 分支 B4：去便利店
+> - \`1.\` 「顺路去。」 \`→ #B4-1\`
+> - \`2.\` 「算了。」 \`→ #B4-2\`
+
+## B4-2
+**【 】：** 直接回去。
+`;
+
+  const report = parseDocumentStats(realDoc, "序.md", "序", DEFAULT_PRESETS);
+  assert.equal(report.branchTrees.length, 5);
+
+  // Branch 1 option 1 should resolve to 路线 B1-1 (not steal #B1-2 from Branch 2)
+  assert.ok(report.branchTrees[0].options[0].routeLine !== undefined);
+  assert.equal(report.branchTrees[0].options[1].routeLine, undefined);
+
+  // Branch 2 (#B1-2 · 算了吧) should resolve to its own route
+  assert.ok(report.branchTrees[1].options[0].routeLine !== undefined);
+
+  // Branch 3 (分支 B2-1 / B2-2) should resolve both
+  assert.ok(report.branchTrees[2].options[0].routeLine !== undefined);
+  assert.ok(report.branchTrees[2].options[1].routeLine !== undefined);
+
+  // Branch 4 (→ 1- / → 2-) should resolve both
+  assert.ok(report.branchTrees[3].options[0].routeLine !== undefined);
+  assert.ok(report.branchTrees[3].options[1].routeLine !== undefined);
+
+  // Branch 5 (## B4-2) should resolve option 2
+  assert.ok(report.branchTrees[4].options[1].routeLine !== undefined);
+
+  const mermaid = generateBranchMermaid(report.branchTrees, true);
+  assert.ok(mermaid.includes("主线推进"));
 });

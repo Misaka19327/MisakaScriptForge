@@ -65,7 +65,11 @@ export function generateBranchMermaid(
     return id;
   };
 
-  const emitBranch = (node: BranchNode, parentNodeId?: string, edgeLabel?: string) => {
+  const emitBranch = (
+    node: BranchNode,
+    parentNodeId?: string,
+    edgeLabel?: string
+  ): { branchId: string; exitNodeIds: string[] } => {
     const bId = nextId("B");
     const bLabel = sanitizeMermaidLabel(node.title, 34);
     lines.push(`  ${bId}(["${bLabel}"])`);
@@ -73,11 +77,13 @@ export function generateBranchMermaid(
 
     if (parentNodeId) {
       if (edgeLabel) {
-        lines.push(`  ${parentNodeId} -->|"${edgeLabel}"| ${bId}`);
+        lines.push(`  ${parentNodeId} -.->|"${edgeLabel}"| ${bId}`);
       } else {
         lines.push(`  ${parentNodeId} --> ${bId}`);
       }
     }
+
+    const exitIds = new Set<string>();
 
     for (const opt of node.options) {
       const optShort = sanitizeMermaidLabel(opt.text, 24);
@@ -97,36 +103,81 @@ export function generateBranchMermaid(
             ? `${headerLine}<br/>${badgeLines.join("<br/>")}`
             : headerLine;
 
+        const hasStat = opt.presetCrossRef.statOccurrences.length > 0;
+        const netDelta = opt.presetCrossRef.statOccurrences.reduce(
+          (acc, o) => acc + o.delta,
+          0
+        );
+        const routeClass = !hasStat
+          ? "routeNode"
+          : netDelta > 0
+          ? "routePosNode"
+          : netDelta < 0
+          ? "routeNegNode"
+          : "routeNode";
+
         lines.push(`  ${rId}["${fullLabel}"]`);
-        lines.push(`  class ${rId} routeNode`);
+        lines.push(`  class ${rId} ${routeClass}`);
         lines.push(`  ${bId} -->|"${edgeText}"| ${rId}`);
 
+        let branchExits: string[] = [rId];
         if (opt.childBranches.length > 0) {
+          const childExits: string[] = [];
           for (const child of opt.childBranches) {
-            emitBranch(child, rId);
+            const sub = emitBranch(child, rId);
+            childExits.push(...sub.exitNodeIds);
+          }
+          if (childExits.length > 0) {
+            branchExits = childExits;
           }
         }
 
         if (opt.mergeTarget) {
           const mId = getMergeNodeId(opt.mergeTarget);
-          lines.push(`  ${rId} -.-> ${mId}`);
+          for (const ex of branchExits) {
+            lines.push(`  ${ex} -.-> ${mId}`);
+          }
+          exitIds.add(mId);
+        } else {
+          for (const ex of branchExits) {
+            exitIds.add(ex);
+          }
         }
       } else {
         const uId = nextId("U");
         lines.push(`  ${uId}["${opt.indexLabel}. ${optShort} (待补全路线)"]`);
         lines.push(`  class ${uId} missingNode`);
         lines.push(`  ${bId} -->|"${edgeText}"| ${uId}`);
+        exitIds.add(uId);
       }
     }
+
+    return {
+      branchId: bId,
+      exitNodeIds: exitIds.size > 0 ? Array.from(exitIds) : [bId],
+    };
   };
 
+  let prevExits: string[] = [];
   for (let i = 0; i < branchTrees.length; i++) {
-    emitBranch(branchTrees[i]);
+    const anchor = prevExits.length > 0 ? prevExits[0] : undefined;
+    const res = emitBranch(
+      branchTrees[i],
+      anchor,
+      anchor ? "主线推进" : undefined
+    );
+    // If previous branch had multiple exit nodes, connect the remaining ones to the next branch too
+    for (let k = 1; k < prevExits.length; k++) {
+      lines.push(`  ${prevExits[k]} -.-> ${res.branchId}`);
+    }
+    prevExits = res.exitNodeIds;
   }
 
   lines.push(
     "  classDef branchNode fill:#ecfdf5,stroke:#10b981,color:#065f46,stroke-width:2px;",
     "  classDef routeNode fill:#eff6ff,stroke:#3b82f6,color:#1e3a8a,stroke-width:1.5px;",
+    "  classDef routePosNode fill:#f0fdf4,stroke:#22c55e,color:#14532d,stroke-width:1.5px;",
+    "  classDef routeNegNode fill:#fff1f2,stroke:#f43f5e,color:#881337,stroke-width:1.5px;",
     "  classDef mergeNode fill:#f5f3ff,stroke:#8b5cf6,color:#4c1d95,stroke-width:1.5px;",
     "  classDef missingNode fill:#f9fafb,stroke:#9ca3af,color:#4b5563,stroke-dasharray: 4 4;"
   );

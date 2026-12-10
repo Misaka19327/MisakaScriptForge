@@ -17,6 +17,7 @@ import {
   PresetCategory,
   PresetMode,
 } from "../types";
+import { DebugLogsModal } from "./debugLogsModal";
 
 const CATEGORY_OPTIONS: Record<PresetCategory, string> = {
   composite: "全要素剧本 (composite)",
@@ -239,10 +240,16 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
             btn.setButtonText("测试中...");
             testStatusEl.setText("正在连接模型接口...");
             testStatusEl.className = "sf-test-status";
-            const res = await testModelConnection(mc, async (usage, model) => {
-              await this.plugin.recordAiUsage(usage, model);
-              this.refreshUsageCard();
-            });
+            const res = await testModelConnection(
+              mc,
+              async (usage, model) => {
+                await this.plugin.recordAiUsage(usage, model);
+                this.refreshUsageCard();
+              },
+              (entry) => {
+                void this.plugin.recordDebugLog(entry);
+              }
+            );
             btn.setDisabled(false);
             btn.setButtonText("测试模型连接");
             if (res.ok) {
@@ -262,9 +269,30 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
   }
 
   private renderUsageSection(containerEl: HTMLElement): void {
-    containerEl.createEl("h3", { text: "2. AI 调用与 Token 用量统计" });
+    containerEl.createEl("h3", { text: "2. AI 调用、Token 用量与 Debug 日志" });
     this.usageContainerEl = containerEl.createDiv({ cls: "sf-usage-card" });
     this.refreshUsageCard();
+
+    new Setting(containerEl)
+      .setName("启用 Debug 模式（收集每次模型输入输出）")
+      .setDesc(
+        "开启后，每次调用模型会将完整 Prompt、选区原文与模型原始返回写入插件目录下的 debug-logs.json（仅保留最近 30 条）。"
+      )
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.debugMode).onChange(async (v) => {
+          this.plugin.settings.debugMode = v;
+          await this.plugin.saveSettings();
+        })
+      )
+      .addButton((btn) =>
+        btn.setButtonText("查看 / 导出日志").onClick(() => {
+          new DebugLogsModal({
+            app: this.app,
+            loadLogs: () => this.plugin.loadDebugLogs(),
+            clearLogs: () => this.plugin.clearDebugLogs(),
+          }).open();
+        })
+      );
   }
 
   private refreshUsageCard(): void {
@@ -467,6 +495,9 @@ export class ScriptForgeSettingTab extends PluginSettingTab {
           async (usage, model) => {
             await this.plugin.recordAiUsage(usage, model);
             this.refreshUsageCard();
+          },
+          (entry) => {
+            void this.plugin.recordDebugLog(entry);
           }
         );
         const presetId = `preset-${Date.now()}`;
